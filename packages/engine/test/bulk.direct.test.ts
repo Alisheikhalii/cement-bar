@@ -89,6 +89,14 @@ describe('stepBulk edges', () => {
     expect(step.cursor).toEqual({ groupId: 'g1', remaining: groups20x6()[0]?.memberIds, round: 1 });
   });
 
+  it('reports NO_ELIGIBLE when every driver is already at the daily cap', () => {
+    const groups = groups20x6();
+    const loadsToday: Record<string, number> = {};
+    for (const g of groups) for (const driverId of g.memberIds) loadsToday[driverId] = 2;
+    const step = stepBulk(input({ groups, loadsToday, window: null, cursor: { groupId: null, remaining: [], round: 1 } }));
+    expect(step).toEqual({ close: null, open: null, cursor: { groupId: null, remaining: [], round: 1 }, idle: 'NO_ELIGIBLE' });
+  });
+
   it('keeps the cursor when the carrier has no active groups left', () => {
     const cursor = { groupId: 'g2', remaining: [], round: 3 };
     const step = stepBulk(

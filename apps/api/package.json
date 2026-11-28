@@ -1,6 +1,6 @@
 {
   "name": "@cb/api",
-  "version": "0.3.0",
+  "version": "1.0.0-rc1",
   "private": true,
   "scripts": {
     "build": "nest build",
@@ -14,6 +14,7 @@
     "db:migrate": "prisma migrate dev",
     "db:deploy": "prisma migrate deploy",
     "db:seed": "tsx prisma/seed.ts",
+    "db:seed:bench": "tsx prisma/seed-bench.ts",
     "demo:day": "tsc -p tsconfig.demo.json && node dist-demo/scripts/demo-day.js",
     "postinstall": "prisma generate"
   },

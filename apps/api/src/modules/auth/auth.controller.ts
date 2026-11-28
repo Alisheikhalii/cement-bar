@@ -49,6 +49,7 @@ export class AuthController {
 
   @Public()
   @SkipCsrf()
+  @RateLimitBucket('refresh')
   @Post('refresh')
   @HttpCode(204)
   async refresh(@Req() req: Request, @Res({ passthrough: true }) res: Response): Promise<void> {

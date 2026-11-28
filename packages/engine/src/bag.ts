@@ -51,13 +51,11 @@ export function allocateBag(input: BagAllocateInput): BagAllocateResult {
     for (const [index, announcementId] of turn.priorities.entries()) {
       const units = stock.get(announcementId);
       if (units && units.length > 0) {
-        const unitId = units.shift();
-        // `shift` on a non-empty array always yields a value.
-        if (unitId !== undefined) {
-          assignments.push({ driverId: turn.driverId, unitId, announcementId, rank: index + 1 });
-          assigned = true;
-          break;
-        }
+        // Non-empty array: `shift` always yields a value (no extra guard branch needed).
+        const unitId = units.shift() as string;
+        assignments.push({ driverId: turn.driverId, unitId, announcementId, rank: index + 1 });
+        assigned = true;
+        break;
       }
     }
     if (!assigned) notAllocated.push(turn.driverId);

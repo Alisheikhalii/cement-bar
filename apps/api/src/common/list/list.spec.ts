@@ -3,7 +3,19 @@ import { describe, expect, it } from 'vitest';
 import { ANNOUNCEMENT_COLUMNS, PERMIT_COLUMNS } from '@cb/shared';
 import { DomainError } from '../errors/domain-error';
 import { nestPath, parseListQuery } from './list-query';
-import { buildXlsx, completeRows } from './list-response';
+import { buildXlsx, completeRows, escapeSpreadsheetFormula } from './list-response';
+
+describe('escapeSpreadsheetFormula', () => {
+  it('prefixes dangerous leading characters and leaves normal text intact', () => {
+    expect(escapeSpreadsheetFormula('=SUM(A1:A2)')).toBe("'=SUM(A1:A2)");
+    expect(escapeSpreadsheetFormula('+1 555')).toBe("'+1 555");
+    expect(escapeSpreadsheetFormula('-cmd')).toBe("'-cmd");
+    expect(escapeSpreadsheetFormula('@import')).toBe("'@import");
+    expect(escapeSpreadsheetFormula('\t=1')).toBe("'\t=1");
+    expect(escapeSpreadsheetFormula('علی احمدی')).toBe('علی احمدی');
+    expect(escapeSpreadsheetFormula('1405/09/05')).toBe('1405/09/05');
+  });
+});
 
 describe('parseListQuery', () => {
   it('defaults and paging', () => {

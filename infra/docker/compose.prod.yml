@@ -8,8 +8,10 @@
 #
 # Variables used for interpolation (must be in the --env-file):
 #   TAG, DOMAIN, POSTGRES_USER, POSTGRES_PASSWORD, POSTGRES_DB, REDIS_PASSWORD
-# Optional: IMAGE_PREFIX (default ghcr.io/alisheikhalii), BACKUP_HOST_DIR, CERTBOT_EMAIL
+# Optional: IMAGE_PREFIX (default ghcr.io/alisheikhalii), BACKUP_HOST_DIR,
+#           BACKUP_RETENTION_DAYS (default 14), BACKUP_UPLOADS (default 1)
 # The api/worker containers additionally read the whole .env.prod (env_file).
+# See docs/RUNBOOK.md and infra/docker/.env.prod.example.
 name: cement-bar
 
 x-logging: &logging
@@ -133,6 +135,9 @@ services:
       NODE_ENV: production
       PORT: "3000"
       HOSTNAME: 0.0.0.0
+      # Server-side rewrites / future SSR calls inside the web container.
+      # Browser /api requests are routed by nginx straight to the api service.
+      API_INTERNAL_URL: http://api:4000
     read_only: true
     tmpfs:
       - /tmp:size=64m
@@ -196,7 +201,10 @@ services:
 
   certbot:
     image: certbot/certbot:v3.0.1
-    # Renewal loop. First issuance: see README (Deployment) / deploy.sh --init-cert.
+    # Renewal loop. First issuance: deploy.sh --init-cert EMAIL.
+    # Commercial-certificate fallback (DECISIONS Q-C4): put fullchain.pem and
+    # privkey.pem in the `letsencrypt` volume at live/<DOMAIN>/ via
+    # infra/scripts/install-cert.sh. `certbot renew` then has nothing to do.
     entrypoint: ["/bin/sh", "-c", "trap exit TERM; while :; do certbot renew --webroot -w /var/www/certbot --quiet; sleep 12h & wait $${!}; done"]
     volumes:
       - certbot-www:/var/www/certbot
@@ -221,7 +229,8 @@ services:
       PGDATABASE: ${POSTGRES_DB:?POSTGRES_DB is required}
       BACKUP_DIR: /backups
       UPLOADS_SRC: /uploads
-      BACKUP_RETENTION_DAYS: "14"
+      BACKUP_RETENTION_DAYS: ${BACKUP_RETENTION_DAYS:-14}
+      BACKUP_UPLOADS: ${BACKUP_UPLOADS:-1}
       TZ: UTC
     entrypoint: ["/bin/bash", "-c", "trap exit TERM; while :; do bash /opt/cb/backup.sh || echo 'backup FAILED' >&2; sleep 24h & wait $${!}; done"]
     volumes:

@@ -1,5 +1,5 @@
 'use client';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useForm } from 'react-hook-form';
@@ -22,6 +22,10 @@ export function LoginForm() {
   const [mode, setMode] = useState<Mode>('staff');
   const [showPw, setShowPw] = useState(false);
   const [serverError, setServerError] = useState<string | null>(null);
+  // Until React hydrates, a submit button falls back to a native GET submit, which would put the
+  // password in the URL. Mark the form ready only after hydration and disable the button before.
+  const [hydrated, setHydrated] = useState(false);
+  useEffect(() => setHydrated(true), []);
 
   const {
     register,
@@ -56,7 +60,7 @@ export function LoginForm() {
 
   return (
     <AuthCard title={fa.auth.loginTitle} subtitle={fa.auth.loginSubtitle}>
-      <form onSubmit={onSubmit} noValidate className="flex flex-col gap-space-md">
+      <form onSubmit={onSubmit} noValidate data-hydrated={hydrated ? 'true' : undefined} className="flex flex-col gap-space-md">
         <Tabs
           aria-label={fa.auth.loginTitle}
           fullWidth
@@ -111,7 +115,7 @@ export function LoginForm() {
           </div>
         </Field>
 
-        <Button3D type="submit" size="lg" fullWidth loading={isSubmitting} icon={<LogIn className="size-5" aria-hidden />}>
+        <Button3D type="submit" size="lg" fullWidth loading={isSubmitting} disabled={!hydrated} icon={<LogIn className="size-5" aria-hidden />}>
           {fa.auth.login}
         </Button3D>
 

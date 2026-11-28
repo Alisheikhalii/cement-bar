@@ -23,8 +23,8 @@ overrides:
   '@fast-csv/parse': ^4.3.6
   postcss: ^8.5.23
   sharp: ^0.35.5
-  # dev-only tooling (vitest, @nestjs/cli)
-  vite: ^5.4.21
+  # dev-only tooling (vitest 4 requires vite >= 6; 6.4.4 fixes the launch-editor advisories)
+  vite: ^6.4.4
   ansi-regex@4: ^4.1.1
   ansi-regex@5: ^5.0.1
   glob@10: ^10.5.0

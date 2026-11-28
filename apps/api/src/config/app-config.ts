@@ -53,6 +53,8 @@ export const RATE_LIMITS = {
   global: { ttlMs: 1000, limit: 100 },
   login: { ttlMs: 60_000, limit: 5 },
   register: { ttlMs: 60_000, limit: 5 },
+  /** F-04: token refresh is cookie-authenticated but public; cap it per IP. */
+  refresh: { ttlMs: 60_000, limit: 20 },
   /** SPEC §6: turn registration and reservations are limited per driver (authenticated user). */
   turn: { ttlMs: 1000, limit: 5 },
   reserve: { ttlMs: 1000, limit: 5 },

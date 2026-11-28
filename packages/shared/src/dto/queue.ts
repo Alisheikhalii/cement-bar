@@ -469,7 +469,13 @@ export interface QueueSseEvent {
   type: QueueEventName;
   tenantId: string;
   hallId?: string;
+  /** Recipient user for user-targeted events (notifications). */
   userId?: string;
+  /**
+   * Carrier the event belongs to. Non-factory listeners only receive events of their own carrier
+   * (Q-P3-8: bulk group titles/counts must not leak across carriers).
+   */
+  carrierId?: string;
   at: string;
   payload: Record<string, unknown>;
 }

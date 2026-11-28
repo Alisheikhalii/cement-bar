@@ -45,11 +45,19 @@ import {
 
 const MAX_ADVANCE_STEPS = 500;
 
-const sse = (type: QueueSseEvent['type'], tenantId: string, hallId: string, payload: Record<string, unknown>): QueueSseEvent => ({
+const sse = (
+  type: QueueSseEvent['type'],
+  tenantId: string,
+  hallId: string,
+  payload: Record<string, unknown>,
+  at: Date,
+  carrierId?: string,
+): QueueSseEvent => ({
   type,
   tenantId,
   hallId,
-  at: new Date().toISOString(),
+  ...(carrierId ? { carrierId } : {}),
+  at: at.toISOString(),
   payload,
 });
 
@@ -197,12 +205,18 @@ export class QueueEngineService {
         },
       });
       events.push(
-        sse('unit.reserved', tenantId, hall.id, {
-          announcementId: assignment.announcementId,
-          unitId: assignment.unitId,
-          carrierId: unit.announcement.carrierId,
-          driverId: assignment.driverId,
-        }),
+        sse(
+          'unit.reserved',
+          tenantId,
+          hall.id,
+          {
+            announcementId: assignment.announcementId,
+            unitId: assignment.unitId,
+            carrierId: unit.announcement.carrierId,
+            driverId: assignment.driverId,
+          },
+          now,
+        ),
       );
     }
 
@@ -504,10 +518,17 @@ export class QueueEngineService {
           lastWindowSeq = created.seq;
           cursor = step.cursor;
           events.push(
-            sse('window.changed', tenantId, hall.id, {
+            sse(
+              'window.changed',
+              tenantId,
+              hall.id,
+              {
+                carrierId,
+                window: bulkWindowDto(created, titleById.get(created.groupId) ?? created.groupId, 0),
+              },
+              now,
               carrierId,
-              window: bulkWindowDto(created, titleById.get(created.groupId) ?? created.groupId, 0),
-            }),
+            ),
           );
           await tx.queueEvent.create({
             data: {
@@ -577,10 +598,17 @@ export class QueueEngineService {
           });
         }
         events.push(
-          sse('window.changed', tenantId, hall.id, {
+          sse(
+            'window.changed',
+            tenantId,
+            hall.id,
+            {
+              carrierId,
+              window: await this.windowDtoWithReserved(tx, { ...openWindow, closedAt: new Date(close.closedAt), closeReason: close.reason }, titleById),
+            },
+            now,
             carrierId,
-            window: await this.windowDtoWithReserved(tx, { ...openWindow, closedAt: new Date(close.closedAt), closeReason: close.reason }, titleById),
-          }),
+          ),
         );
         continue;
       }
@@ -665,11 +693,17 @@ export class QueueEngineService {
           },
         });
         events.push(
-          sse('unit.freed', tenantId, hall.id, {
-            announcementId: u.announcementId,
-            unitId: u.id,
-            carrierId: u.announcement.carrierId,
-          }),
+          sse(
+            'unit.freed',
+            tenantId,
+            hall.id,
+            {
+              announcementId: u.announcementId,
+              unitId: u.id,
+              carrierId: u.announcement.carrierId,
+            },
+            now,
+          ),
         );
       }
     }

@@ -101,6 +101,18 @@ jobs:
           xargs -n1 docker pull < images.txt
           grep    '/cement-bar-' images.txt > app-images.txt
           grep -v '/cement-bar-' images.txt > base-images.txt
+      - name: Verify image sets (offline bundle completeness)
+        env:
+          TAG: ${{ env.RELEASE_TAG }}
+        run: |
+          set -euo pipefail
+          test "$(wc -l < app-images.txt)" -eq 2
+          grep -q "cement-bar-api:${TAG}$" app-images.txt
+          grep -q "cement-bar-web:${TAG}$" app-images.txt
+          for base in 'postgres:16-alpine' 'redis:7-alpine' 'nginx:1.27-alpine' 'certbot/certbot:v3.0.1' 'postgres:16-bookworm'; do
+            grep -q -- "$base" base-images.txt || { echo "missing base image: $base" >&2; exit 1; }
+          done
+          echo "app and base image lists are complete"
       - name: docker save
         env:
           TAG: ${{ env.RELEASE_TAG }}

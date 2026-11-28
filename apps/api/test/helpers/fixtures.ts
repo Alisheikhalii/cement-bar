@@ -35,6 +35,25 @@ export interface Fixture {
   dispose: () => Promise<void>;
 }
 
+/**
+ * Best-effort removal of tenants left behind by test processes that were killed (e.g. the machine
+ * crashed mid-run). Only tenants named `test-*` are touched, and removal reuses the normal dispose
+ * path so nothing outside the fixture namespace can be deleted.
+ */
+export async function sweepStaleFixtures(t: TestApp): Promise<number> {
+  const stale = await t.prisma.tenant.findMany({ where: { name: { startsWith: 'test-' } }, select: { id: true, name: true } });
+  let removed = 0;
+  for (const tenant of stale) {
+    try {
+      await disposeTenant(t, tenant.id);
+      removed += 1;
+    } catch {
+      console.warn(`[fixtures] could not remove stale test tenant ${tenant.name}`);
+    }
+  }
+  return removed;
+}
+
 /** Fresh tenant + carrier + users (factory, carrier operator, approved driver) with random suffixes. */
 export async function createFixture(t: TestApp): Promise<Fixture> {
   const s = suffix();
@@ -55,6 +74,10 @@ export async function createFixture(t: TestApp): Promise<Fixture> {
 export async function disposeTenant(t: TestApp, tenantId: string): Promise<void> {
   const { prisma: p } = t;
   const w = { where: { tenantId } };
+  // Children of reservations first (queue tests create cancel requests; without this, deleting
+  // reservations for a check-in-created tenant fails on the FK). `notification` is intentionally not
+  // touched here: its reservation FK is NO ACTION, so it must be deleted after reservations — the
+  // existing later `notification.deleteMany` does that.
   await p.cancelRequest.deleteMany(w);
   await p.reservation.deleteMany(w);
   await p.bulkWindow.deleteMany(w);
@@ -68,6 +91,10 @@ export async function disposeTenant(t: TestApp, tenantId: string): Promise<void>
   await p.loadUnitAllocationChange.deleteMany(w);
   await p.loadUnit.deleteMany(w);
   await p.announcement.deleteMany(w);
+  // Wrong-tenant leftovers can leave a bulk_day behind (bulk_days has no tenant check on some
+  // engine paths); delete by hall day as well so hallDay never hits its FK.
+  const hallIds = (await p.hall.findMany({ where: { tenantId }, select: { id: true } })).map((h) => h.id);
+  if (hallIds.length) await p.bulkDay.deleteMany({ where: { hallDay: { hallId: { in: hallIds } } } });
   await p.hallDay.deleteMany(w);
   await p.hallSchedule.deleteMany(w);
   await p.queuePolicy.deleteMany(w);
