@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createTestApp, type TestApp } from './helpers/app';
 import { createAnnFixture, loginClient, type AnnFixture } from './helpers/announcements-fixtures';
+import { QueueSchedulerService } from '../src/modules/queue/queue-scheduler.service';
 import {
   addHallDay,
   createAnnouncement,
@@ -91,6 +92,9 @@ describe('P3 acceptance — full bulk day over HTTP', () => {
     // Head window closes at T0+10m; the head member without a reservation burns (a compatible load
     // was available), and the free cursor moves to group 2.
     t.clock.advance(10 * MIN);
+    // The production scheduler ticks every 5 s; tests use FakeClock and run one tick explicitly so
+    // the head window closes and the cursor rotates to group 2 (A1 removed in-request advances).
+    await t.app.get(QueueSchedulerService).runOnce(fx.tenantId);
     // Access tokens live 10 minutes; refresh the session as a driver would.
     const next1Session = await loginClient(server, next1.mobile);
     const head1Session = await loginClient(server, head1.mobile);

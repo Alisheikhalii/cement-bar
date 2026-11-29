@@ -24,6 +24,7 @@ import { DomainError } from '../../common/errors/domain-error';
 import { PrismaService, TX_TIMEOUT_MS, type PrismaTx } from '../../common/prisma/prisma.service';
 import { AuditService } from '../audit/audit.service';
 import { RealtimePublisher } from '../realtime/realtime.publisher';
+import { BulkRefreshService } from './bulk-refresh.service';
 import { QueueEngineService } from './queue-engine.service';
 import { bagAssignmentDto, bagPriorityDtos, bagTurnDto, driverReservationDtoFromFull, reservationInclude } from './queue-mappers';
 import {
@@ -56,6 +57,7 @@ export class DriverQueueService {
     private readonly audit: AuditService,
     private readonly engine: QueueEngineService,
     private readonly publisher: RealtimePublisher,
+    private readonly refresh: BulkRefreshService,
   ) {}
 
   private get db(): PrismaTx {
@@ -339,22 +341,15 @@ export class DriverQueueService {
       };
     }
     let day = await this.prisma.hallDay.findUnique({ where: { hallId_date: { hallId: hall.id, date: today } } });
+    const driverCtx = await loadDriverContext(this.db, scope.tenantId, scope.driverId);
     if (day) {
       day = await syncHallDayStatus(this.db, day, now);
-      const ctx = await loadDriverContext(this.db, scope.tenantId, scope.driverId);
-      let events: Awaited<ReturnType<QueueEngineService['advanceBulkTx']>> = [];
-      await this.prisma.$transaction(
-        async (tx) => {
-          const fresh = await tx.hallDay.findUniqueOrThrow({ where: { id: day!.id } });
-          events = await this.engine.advanceBulkTx(tx, ctx.driver.carrierId, fresh, now);
-        },
-        { timeout: TX_TIMEOUT_MS },
-      );
-      await this.publisher.publishAll(events);
+      // A1: debounced lazy refresh instead of an inline advance on every read (see BulkRefreshService).
+      await this.refresh.refresh(driverCtx.driver.carrierId, day.id, hall.id);
       day = await this.prisma.hallDay.findUniqueOrThrow({ where: { id: day.id } });
     }
 
-    const ctx = await loadDriverContext(this.db, scope.tenantId, scope.driverId);
+    const ctx = driverCtx;
     const bulkDay = day
       ? await this.prisma.bulkDay.findUnique({ where: { carrierId_hallDayId: { carrierId: ctx.driver.carrierId, hallDayId: day.id } } })
       : null;

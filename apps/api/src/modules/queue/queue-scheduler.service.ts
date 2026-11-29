@@ -26,6 +26,8 @@ export class QueueSchedulerService implements OnModuleInit, OnModuleDestroy {
   ) {}
 
   onModuleInit(): void {
+    // Tests drive time with FakeClock and call `runOnce()` explicitly, so no wall-clock timer runs
+    // there (GUIDELINES §3: tests must not depend on real time). Production keeps the 5 s tick.
     if (this.config.nodeEnv === 'test') return;
     this.timer = setInterval(() => {
       this.runOnce().catch(() => undefined);
