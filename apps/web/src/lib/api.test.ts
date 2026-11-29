@@ -58,6 +58,7 @@ describe('api client — error mapping', () => {
 
   it('falls back to Persian messages for bodies without an error envelope', () => {
     expect(toApiError(500, 'oops')).toMatchObject({ code: 'INTERNAL', status: 500 });
+    expect(toApiError(503, 'busy')).toMatchObject({ code: 'SERVICE_UNAVAILABLE', status: 503 });
     expect(toApiError(418, undefined).code).toBe('UNKNOWN');
     expect(toApiError(400, { error: { code: 'WHATEVER', message: '' } }).code).toBe('UNKNOWN');
   });

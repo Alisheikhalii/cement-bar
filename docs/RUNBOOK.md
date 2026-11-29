@@ -575,6 +575,22 @@ bash infra/scripts/restore.sh /var/backups/cement-bar/cement-bar-db-<stamp>.dump
 
 ## ۸. مانیتورینگ و عملیات
 
+### ۸.۰ اتصال دیتابیس و خطای «شلوغی» (503)
+
+`DATABASE_URL` باید `connection_limit` و `pool_timeout` داشته باشد:
+
+```text
+postgresql://...?schema=public&connection_limit=10&pool_timeout=20
+```
+
+- یک نمونهٔ `api` و یک `worker` هر کدام pool مستقل دارند؛ مجموع باید کمتر از
+  `max_connections` پستگرس (پیش‌فرض ۱۰۰) باشد. روی سرور ۲ گیگ، ۱۰ کافی است.
+- وقتی pool پر باشد، Prisma خطای `P2024` («Unable to start a transaction in the given time») یا
+  `P2028` می‌دهد. از rc2 این خطاها به **503 + هدر `Retry-After: 2`** ترجمه می‌شوند (نه 500)، چون
+  گذرا هستند و کلاینت می‌تواند دوباره تلاش کند.
+- اگر 503 زیاد دیدید: `docker stats` و لاگ api را ببینید؛ اگر pool مقصر بود `connection_limit` را
+  کمی بالا ببرید و بعد از upgrading RAM دوباره سنجید.
+
 ### ۸.۱ سلامت و متریک
 
 | مسیر | دسترسی | معنا |
