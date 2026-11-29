@@ -51,7 +51,7 @@ services:
     volumes:
       - pgdata:/var/lib/postgresql/data
     networks: [internal]
-    shm_size: 256m
+    shm_size: 128m
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U \"$$POSTGRES_USER\" -d \"$$POSTGRES_DB\""]
       interval: 5s
@@ -61,7 +61,8 @@ services:
     deploy:
       resources:
         limits:
-          memory: 1g
+          # 2 GB server profile (see docs/RUNBOOK §1.1). Revert after a RAM upgrade.
+          memory: 512m
     security_opt: ["no-new-privileges:true"]
     restart: unless-stopped
     logging: *logging
@@ -71,7 +72,7 @@ services:
     environment:
       REDIS_PASSWORD: ${REDIS_PASSWORD:?REDIS_PASSWORD is required}
     # Password read from env inside the container (not on the command line of `docker inspect` args).
-    command: ["sh", "-c", "exec redis-server --appendonly yes --appendfsync everysec --maxmemory 200mb --maxmemory-policy noeviction --requirepass \"$$REDIS_PASSWORD\""]
+    command: ["sh", "-c", "exec redis-server --appendonly yes --appendfsync everysec --maxmemory 64mb --maxmemory-policy noeviction --requirepass \"$$REDIS_PASSWORD\""]
     volumes:
       - redisdata:/data
     networks: [internal]
@@ -83,7 +84,7 @@ services:
     deploy:
       resources:
         limits:
-          memory: 256m
+          memory: 160m
     security_opt: ["no-new-privileges:true"]
     restart: unless-stopped
     logging: *logging
@@ -96,6 +97,8 @@ services:
       WORKER: "0"
       API_PORT: "4000"
       UPLOAD_DIR: /app/uploads
+      # Keep V8 below the cgroup limit so it GCs instead of being OOM-killed (2 GB profile).
+      NODE_OPTIONS: --max-old-space-size=320
     healthcheck:
       test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:4000/api/healthz').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
       interval: 15s
@@ -105,7 +108,7 @@ services:
     deploy:
       resources:
         limits:
-          memory: 768m
+          memory: 448m
 
   worker:
     <<: *api-common
@@ -114,6 +117,7 @@ services:
       RUN_MIGRATIONS: "0"
       WORKER: "1"
       UPLOAD_DIR: /app/uploads
+      NODE_OPTIONS: --max-old-space-size=160
     # The worker does not serve HTTP (see DECISIONS open question); rely on restart policy.
     healthcheck:
       disable: true
@@ -127,7 +131,7 @@ services:
     deploy:
       resources:
         limits:
-          memory: 512m
+          memory: 224m
 
   web:
     image: ${IMAGE_PREFIX:-ghcr.io/alisheikhalii}/cement-bar-web:${TAG:?TAG is required}
@@ -135,6 +139,7 @@ services:
       NODE_ENV: production
       PORT: "3000"
       HOSTNAME: 0.0.0.0
+      NODE_OPTIONS: --max-old-space-size=192
       # Server-side rewrites / future SSR calls inside the web container.
       # Browser /api requests are routed by nginx straight to the api service.
       API_INTERNAL_URL: http://api:4000
@@ -154,7 +159,7 @@ services:
     deploy:
       resources:
         limits:
-          memory: 512m
+          memory: 288m
     restart: unless-stopped
     logging: *logging
 
@@ -195,7 +200,7 @@ services:
     deploy:
       resources:
         limits:
-          memory: 128m
+          memory: 64m
     restart: unless-stopped
     logging: *logging
 
@@ -213,7 +218,7 @@ services:
     deploy:
       resources:
         limits:
-          memory: 128m
+          memory: 64m
     restart: unless-stopped
     logging: *logging
 
@@ -244,7 +249,7 @@ services:
     deploy:
       resources:
         limits:
-          memory: 256m
+          memory: 128m
     restart: unless-stopped
     logging: *logging
 
