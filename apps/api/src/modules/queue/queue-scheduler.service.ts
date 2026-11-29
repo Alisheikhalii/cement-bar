@@ -12,10 +12,20 @@ import { RealtimePublisher } from '../realtime/realtime.publisher';
 import { QueueEngineService } from './queue-engine.service';
 
 const TICK_MS = 5_000;
+/**
+ * A5: cap how many carriers one tick may advance per hall day. With 50+ carriers and a 5 s tick the
+ * old loop held one transaction open while advancing every carrier, so a slow carrier delayed the
+ * rest and stretched ticks. Each tick now processes a rotating batch; the rotation cursor keeps the
+ * work fair and idempotent (advance is safe to replay). Unprocessed carriers are picked up by the
+ * next tick or by the debounced read-path refresh (BulkRefreshService).
+ */
+const MAX_CARRIERS_PER_TICK = 10;
 
 @Injectable()
 export class QueueSchedulerService implements OnModuleInit, OnModuleDestroy {
   private timer: NodeJS.Timeout | null = null;
+  /** Round-robin position per (hall day + hall) so every carrier is eventually advanced. */
+  private readonly rotation = new Map<string, number>();
 
   constructor(
     private readonly prisma: PrismaService,
@@ -90,7 +100,7 @@ export class QueueSchedulerService implements OnModuleInit, OnModuleDestroy {
             distinct: ['carrierId'],
           });
           for (const a of withUnits) carriers.add(a.carrierId);
-          for (const carrierId of carriers) {
+          for (const carrierId of this.rotated(carriers, synced.id)) {
             events.push(...(await this.engine.advanceBulkTx(tx, carrierId, synced, now)));
           }
         },
@@ -98,5 +108,18 @@ export class QueueSchedulerService implements OnModuleInit, OnModuleDestroy {
       );
       await this.publisher.publishAll(events);
     }
+  }
+
+  /**
+   * Next batch of carriers for a hall day. Deterministic order + a rotating offset means a large
+   * carrier set is spread across ticks instead of starving the tail (A5).
+   */
+  private rotated(carriers: Set<string>, hallDayId: string): string[] {
+    const all = [...carriers].sort();
+    if (all.length <= MAX_CARRIERS_PER_TICK) return all;
+    const start = this.rotation.get(hallDayId) ?? 0;
+    const batch = Array.from({ length: MAX_CARRIERS_PER_TICK }, (_, i) => all[(start + i) % all.length]!);
+    this.rotation.set(hallDayId, (start + MAX_CARRIERS_PER_TICK) % all.length);
+    return batch;
   }
 }
