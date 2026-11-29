@@ -60,7 +60,7 @@ dc ps
 | دیسک | ۴۰ GB SSD | ۸۰ GB SSD |
 | شبکه | پورت‌های 80/443 باز، DNS قابل تنظیم | همان + مانیتورینگ خارجی |
 
-جمع memory limit سرویس‌ها در `compose.prod.yml` حدود ۳٫۵ GB است (postgres 1g، redis 256m، api 768m، worker 512m، web 512m، nginx 128m، certbot 128m، backup 256m). روی ۴ GB، swap و پایش مصرف لازم است. تصاویر release فقط `linux/amd64` هستند؛ سرور ARM بدون build محلی پشتیبانی نمی‌شود.
+جمع memory limit سرویس‌ها در `compose.prod.yml` حدود ۱٫۷ GB است (postgres 512m، redis 160m، api 448m، worker 224m، web 288m، nginx 64m؛ certbot 64m و backup 128m فقط در profileهای خودشان). این پروفایل ۲ گیگ برای سرور ۲ GB تنظیم شده؛ روی ۴ GB+ می‌توانید مقادیر را به نسخهٔ قبلی (postgres 1g، api 768m، ...) برگردانید — تغییر در یک commit جداگانه است. با این حال swap ۴ GB و پایش مصرف الزامی است. تصاویر release فقط `linux/amd64` هستند؛ سرور ARM بدون build محلی پشتیبانی نمی‌شود.
 
 ### ۱.۲ نصب پایه Ubuntu
 
