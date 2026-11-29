@@ -148,8 +148,11 @@ export function annInput(fx: AnnFixture, o: Partial<AnnouncementFormValues> = {}
 
 /** Thin supertest wrapper carrying cookie + CSRF + a per-client fake IP. */
 export function client(server: Server, session: Session) {
-  const ip = freshIp();
-  const withAuth = (r: request.Test) => r.set('Cookie', session.cookie).set('X-CSRF', session.csrf).set('X-Forwarded-For', ip);
+  // A fresh IP per request: these suites fire dozens of calls in a burst, and a shared per-IP
+  // bucket (100 req/s) turns an expected 403 into a 429 in CI. The header is only used for rate
+  // limiting and audit, never for authorization.
+  const withAuth = (r: request.Test) =>
+    r.set('Cookie', session.cookie).set('X-CSRF', session.csrf).set('X-Forwarded-For', freshIp());
   return {
     get: (p: string) => withAuth(request(server).get(`/api${p}`)),
     post: (p: string, body?: unknown) => withAuth(request(server).post(`/api${p}`)).send(body as object),
