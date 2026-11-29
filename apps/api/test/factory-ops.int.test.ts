@@ -224,8 +224,9 @@ describe('factory role matrix', () => {
   });
 
   it('anonymous gets 401 and the factory operator is never 403', async () => {
-    for (const [m, p] of routes.filter(([m]) => m === 'get')) {
-      expect((await request(w.server)[m === 'get' ? 'get' : 'post'](p)).status).toBe(401);
+    for (const [, p] of routes.filter(([method]) => method === 'get')) {
+      // Distinct IP per anonymous call: otherwise the shared 100 req/s global bucket answers 429.
+      expect((await request(w.server).get(p).set('X-Forwarded-For', freshIp())).status).toBe(401);
       expect((await w.factory.get(p)).status).not.toBe(403);
     }
     expect((await login(w.server, w.a.factory.username, PASSWORD, freshIp())).res.status).toBe(200);

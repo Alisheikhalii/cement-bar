@@ -1,6 +1,6 @@
 {
   "name": "@cb/engine",
-  "version": "0.3.0",
+  "version": "1.0.0-rc2",
   "private": true,
   "main": "./dist/index.js",
   "module": "./dist/index.mjs",
@@ -13,5 +13,5 @@
     "typecheck": "tsc --noEmit -p tsconfig.test.json",
     "test": "vitest run --coverage"
   },
-  "devDependencies": { "tsup": "^8.3.5", "fast-check": "^3.23.2" }
+  "devDependencies": { "tsup": "^9.0.0", "fast-check": "^3.23.2" }
 }

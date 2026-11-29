@@ -12,6 +12,8 @@ export const ERRORS = {
   NOT_FOUND: { status: 404, fa: 'مورد درخواستی یافت نشد' },
   CONFLICT: { status: 409, fa: 'این مورد قبلاً ثبت شده است' },
   RATE_LIMITED: { status: 429, fa: 'تعداد درخواست‌ها زیاد است؛ کمی بعد تلاش کنید' },
+  /** Transient capacity/DB-pool contention — clients may retry after the Retry-After header. */
+  SERVICE_UNAVAILABLE: { status: 503, fa: 'سامانه لحظه‌ای شلوغ است؛ چند ثانیه بعد دوباره تلاش کنید' },
   INTERNAL: { status: 500, fa: 'خطای داخلی سامانه' },
   // domain
   DRIVER_NOT_APPROVED: { status: 403, fa: 'حساب راننده هنوز توسط باربری تأیید نشده است' },

@@ -19,11 +19,13 @@ import {
 } from '@cb/shared';
 import type { AuthUser } from '../../common/auth/auth.decorators';
 import { scopedDriver, type DriverScope } from '../../common/auth/scoped';
+import { ShortCacheService, type CacheScope } from '../../common/cache/short-cache.service';
 import { ClockService } from '../../common/clock/clock.service';
 import { DomainError } from '../../common/errors/domain-error';
 import { PrismaService, TX_TIMEOUT_MS, type PrismaTx } from '../../common/prisma/prisma.service';
 import { AuditService } from '../audit/audit.service';
 import { RealtimePublisher } from '../realtime/realtime.publisher';
+import { BulkRefreshService } from './bulk-refresh.service';
 import { QueueEngineService } from './queue-engine.service';
 import { bagAssignmentDto, bagPriorityDtos, bagTurnDto, driverReservationDtoFromFull, reservationInclude } from './queue-mappers';
 import {
@@ -56,6 +58,8 @@ export class DriverQueueService {
     private readonly audit: AuditService,
     private readonly engine: QueueEngineService,
     private readonly publisher: RealtimePublisher,
+    private readonly refresh: BulkRefreshService,
+    private readonly cache: ShortCacheService,
   ) {}
 
   private get db(): PrismaTx {
@@ -64,9 +68,16 @@ export class DriverQueueService {
 
   // ───────────────────────── GET /driver/queue/halls ─────────────────────────
   async halls(user: AuthUser): Promise<DriverQueueHallsDto> {
-    const { tenantId } = scopedDriver(user);
+    const scope = scopedDriver(user);
+    const { tenantId } = scope;
     const now = this.clock.now();
     const today = localDate(now);
+    // A4: short cache; `serverTime` is refreshed from the ClockService on every hit so countdowns
+    // stay correct even when the rest of the payload comes from cache.
+    const driverRow = await this.prisma.driver.findUnique({ where: { id: scope.driverId }, select: { carrierId: true } });
+    const cacheKey: CacheScope = { tenantId, carrierId: driverRow?.carrierId ?? null, driverId: scope.driverId };
+    const cached = await this.cache.get<DriverQueueHallsDto>('halls', cacheKey);
+    if (cached) return { ...cached, serverTime: now.toISOString() };
     const halls = await this.prisma.hall.findMany({
       where: { tenantId, active: true, category: { in: ['BAG', 'BULK'] } },
       orderBy: { createdAt: 'asc' },
@@ -85,7 +96,9 @@ export class DriverQueueService {
         serverTime: now.toISOString(),
       });
     }
-    return { serverTime: now.toISOString(), halls: out };
+    const dto = { serverTime: now.toISOString(), halls: out };
+    await this.cache.set('halls', cacheKey, dto);
+    return dto;
   }
 
   // ───────────────────────── GET /driver/bag ─────────────────────────
@@ -322,6 +335,11 @@ export class DriverQueueService {
     const scope = scopedDriver(user);
     const now = this.clock.now();
     const today = localDate(now);
+    const driverRow = await this.prisma.driver.findUnique({ where: { id: scope.driverId }, select: { carrierId: true } });
+    const cacheKey: CacheScope = { tenantId: scope.tenantId, carrierId: driverRow?.carrierId ?? null, driverId: scope.driverId };
+    // A4: cache the payload but always serve a fresh serverTime so countdowns stay accurate.
+    const cachedBulk = await this.cache.get<DriverBulkStateDto>('bulk', cacheKey);
+    if (cachedBulk) return { ...cachedBulk, serverTime: now.toISOString() };
     const hall = await firstBulkHall(this.db, scope.tenantId);
     if (!hall) {
       return {
@@ -339,22 +357,15 @@ export class DriverQueueService {
       };
     }
     let day = await this.prisma.hallDay.findUnique({ where: { hallId_date: { hallId: hall.id, date: today } } });
+    const driverCtx = await loadDriverContext(this.db, scope.tenantId, scope.driverId);
     if (day) {
       day = await syncHallDayStatus(this.db, day, now);
-      const ctx = await loadDriverContext(this.db, scope.tenantId, scope.driverId);
-      let events: Awaited<ReturnType<QueueEngineService['advanceBulkTx']>> = [];
-      await this.prisma.$transaction(
-        async (tx) => {
-          const fresh = await tx.hallDay.findUniqueOrThrow({ where: { id: day!.id } });
-          events = await this.engine.advanceBulkTx(tx, ctx.driver.carrierId, fresh, now);
-        },
-        { timeout: TX_TIMEOUT_MS },
-      );
-      await this.publisher.publishAll(events);
+      // A1: debounced lazy refresh instead of an inline advance on every read (see BulkRefreshService).
+      await this.refresh.refresh(driverCtx.driver.carrierId, day.id, hall.id);
       day = await this.prisma.hallDay.findUniqueOrThrow({ where: { id: day.id } });
     }
 
-    const ctx = await loadDriverContext(this.db, scope.tenantId, scope.driverId);
+    const ctx = driverCtx;
     const bulkDay = day
       ? await this.prisma.bulkDay.findUnique({ where: { carrierId_hallDayId: { carrierId: ctx.driver.carrierId, hallDayId: day.id } } })
       : null;
@@ -399,7 +410,7 @@ export class DriverQueueService {
     const cursorIndex = cursorGroupId ? groups.findIndex((g) => g.id === cursorGroupId) : -1;
     const nextGroup = cursorIndex >= 0 ? groups[(cursorIndex + 1) % groups.length] : undefined;
 
-    return {
+    const bulkDto: DriverBulkStateDto = {
       serverTime: now.toISOString(),
       hall: { id: hall.id, title: hall.title },
       day: day ? hallDayDto(day) : null,
@@ -430,6 +441,8 @@ export class DriverQueueService {
       groupCount: groups.length,
       canReserveNow,
     };
+    await this.cache.set('bulk', cacheKey, bulkDto);
+    return bulkDto;
   }
 
   // ───────────────────────── GET /driver/history ─────────────────────────

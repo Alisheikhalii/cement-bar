@@ -1,6 +1,6 @@
 {
   "name": "@cb/api",
-  "version": "0.3.0",
+  "version": "1.0.0-rc2",
   "private": true,
   "scripts": {
     "build": "nest build",
@@ -14,6 +14,7 @@
     "db:migrate": "prisma migrate dev",
     "db:deploy": "prisma migrate deploy",
     "db:seed": "tsx prisma/seed.ts",
+    "db:seed:bench": "tsx prisma/seed-bench.ts",
     "demo:day": "tsc -p tsconfig.demo.json && node dist-demo/scripts/demo-day.js",
     "postinstall": "prisma generate"
   },
@@ -23,11 +24,11 @@
   "dependencies": {
     "@cb/engine": "workspace:*",
     "@cb/shared": "workspace:*",
-    "@nestjs/bullmq": "^10.2.3",
-    "@nestjs/common": "^10.4.15",
-    "@nestjs/core": "^10.4.15",
-    "@nestjs/platform-express": "^10.4.15",
-    "@nestjs/throttler": "^6.3.0",
+    "@nestjs/bullmq": "^11.0.4",
+    "@nestjs/common": "^11.2.12",
+    "@nestjs/core": "^11.2.12",
+    "@nestjs/platform-express": "^11.2.12",
+    "@nestjs/throttler": "^6.8.0",
     "@prisma/client": "^5.22.0",
     "argon2": "^0.41.1",
     "bullmq": "^5.34.6",
@@ -48,8 +49,8 @@
     "zod": "^4.6.7"
   },
   "devDependencies": {
-    "@nestjs/cli": "^10.4.9",
-    "@nestjs/testing": "^10.4.15",
+    "@nestjs/cli": "^11.0.24",
+    "@nestjs/testing": "^11.2.12",
     "@swc/core": "^1.10.4",
     "@types/cookie-parser": "^1.4.8",
     "@types/express": "^5.0.0",

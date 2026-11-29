@@ -40,6 +40,11 @@ export function extraCells(extra: unknown, columns: readonly ColumnSpec[]): Reco
   return out;
 }
 
+/** OWASP CSV/Excel formula injection: prefix dangerous leading characters with an apostrophe. */
+export function escapeSpreadsheetFormula(value: string): string {
+  return /^[=+\-@\t\r]/.test(value) ? `'${value}` : value;
+}
+
 function xlsxCell(col: ColumnSpec, v: CellValue): string | number | null {
   if (v === null || v === undefined || v === '') return null;
   switch (col.type) {
@@ -58,9 +63,9 @@ function xlsxCell(col: ColumnSpec, v: CellValue): string | number | null {
     case 'bool':
       return v === true || v === 'true' ? 'بله' : 'خیر';
     case 'enum':
-      return col.enumLabels?.[String(v)] ?? String(v);
+      return escapeSpreadsheetFormula(col.enumLabels?.[String(v)] ?? String(v));
     default:
-      return String(v);
+      return escapeSpreadsheetFormula(String(v));
   }
 }
 

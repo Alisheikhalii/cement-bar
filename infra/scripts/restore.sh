@@ -43,6 +43,9 @@ dc() { docker compose -f "$COMPOSE_DIR/compose.prod.yml" --env-file "$ENV_FILE" 
 
 log "about to REPLACE the production database with: $DB_FILE"
 [[ -z "$UP_FILE" ]] || log "and REPLACE all uploads with: $UP_FILE"
+warn_schema="restore replaces the schema too. Bring the stack back with the image TAG that matches this dump;"
+warn_schema="$warn_schema otherwise api may try to migrate forward from an older schema (or fail if the dump is newer)."
+log "NOTE: $warn_schema"
 if [[ "$ASSUME_YES" != "1" ]]; then
   [[ -t 0 ]] || die "no TTY for confirmation; re-run with --yes if you are sure"
   read -r -p "Type RESTORE to continue: " answer
@@ -51,13 +54,19 @@ fi
 
 if [[ "$PRE_BACKUP" == "1" ]]; then
   log "taking safety backup of current state first"
-  BACKUP_RETENTION_DAYS=36500 "$SCRIPT_DIR/backup.sh"
+  BACKUP_RETENTION_DAYS=36500 bash "$SCRIPT_DIR/backup.sh"
 fi
 
 log "stopping application services"
 dc stop nginx web worker api
 
 dc up -d postgres
+log "waiting for postgres to accept connections"
+deadline=$((SECONDS + 90))
+until dc exec -T postgres sh -c 'pg_isready -U "$POSTGRES_USER" -d "$POSTGRES_DB"' >/dev/null 2>&1; do
+  (( SECONDS < deadline )) || die "postgres did not become ready in 90s"
+  sleep 2
+done
 log "restoring database"
 # shellcheck disable=SC2016 # expanded inside the container on purpose
 gunzip -c "$DB_FILE" | dc exec -T postgres sh -c \

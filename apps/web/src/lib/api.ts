@@ -75,6 +75,7 @@ export function toApiError(status: number, body: unknown): ApiError {
   if (status === 403) return new ApiError('FORBIDDEN', ERRORS.FORBIDDEN.fa, status);
   if (status === 404) return new ApiError('NOT_FOUND', ERRORS.NOT_FOUND.fa, status);
   if (status === 429) return new ApiError('RATE_LIMITED', ERRORS.RATE_LIMITED.fa, status);
+  if (status === 503) return new ApiError('SERVICE_UNAVAILABLE', ERRORS.SERVICE_UNAVAILABLE.fa, status);
   if (status >= 500) return new ApiError('INTERNAL', ERRORS.INTERNAL.fa, status);
   return new ApiError('UNKNOWN', fa.common.unknownError, status);
 }

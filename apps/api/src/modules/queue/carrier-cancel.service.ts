@@ -172,7 +172,7 @@ export class CarrierCancelService {
       at: now.toISOString(),
       payload: { announcementId: freed.announcementId, unitId: freed.unitId, carrierId: freed.carrierId },
     });
-    return this.reload(id);
+    return this.reload(id, scope);
   }
 
   // ───────────────────────── POST /carrier/cancel-requests/:id/reject ─────────────────────────
@@ -224,7 +224,7 @@ export class CarrierCancelService {
       },
       { timeout: TX_TIMEOUT_MS },
     );
-    return this.reload(id);
+    return this.reload(id, scope);
   }
 
   // ───────────────────────── POST /carrier/permits/manual ─────────────────────────
@@ -307,8 +307,12 @@ export class CarrierCancelService {
     await tx.notification.create({ data: { tenantId, userId, type: 'CANCEL_DECISION', title, body, data } });
   }
 
-  private async reload(id: string): Promise<CarrierCancelRequestDto> {
-    const cr = await this.prisma.cancelRequest.findUniqueOrThrow({ where: { id }, include: cancelInclude });
+  /** Reload after a write with the same scope used for authorization (defense in depth, F-07). */
+  private async reload(id: string, scope: { tenantId: string; carrierId: string }): Promise<CarrierCancelRequestDto> {
+    const cr = await this.prisma.cancelRequest.findFirstOrThrow({
+      where: { id, tenantId: scope.tenantId, carrierId: scope.carrierId },
+      include: cancelInclude,
+    });
     return this.toDto(cr);
   }
 }

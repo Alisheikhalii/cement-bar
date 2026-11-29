@@ -193,7 +193,7 @@ describe('list / get / export', () => {
     expect(res.status).toBe(200);
     expect(res.headers['content-type']).toContain('spreadsheetml');
     const wb = new ExcelJS.Workbook();
-    await wb.xlsx.load(res.body as Buffer);
+    await wb.xlsx.load(res.body as unknown as Parameters<ExcelJS.Xlsx['load']>[0]);
     expect(wb.worksheets[0]!.getRow(1).getCell(2).value).toBe('سالن اعلام بار');
   });
 

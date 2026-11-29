@@ -15,10 +15,11 @@ import {
 } from '@cb/shared';
 import type { AuthUser } from '../../common/auth/auth.decorators';
 import { scopedDriver, type DriverScope } from '../../common/auth/scoped';
+import { ShortCacheService, type CacheScope } from '../../common/cache/short-cache.service';
 import { ClockService } from '../../common/clock/clock.service';
 import { DomainError } from '../../common/errors/domain-error';
-import { PrismaService, TX_TIMEOUT_MS, type PrismaTx } from '../../common/prisma/prisma.service';
-import { QueueEngineService } from './queue-engine.service';
+import { PrismaService, type PrismaTx } from '../../common/prisma/prisma.service';
+import { BulkRefreshService } from './bulk-refresh.service';
 import {
   dateOnlyIso,
   eligibilityError,
@@ -60,7 +61,8 @@ export class DriverLoadsService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly clock: ClockService,
-    private readonly engine: QueueEngineService,
+    private readonly refresh: BulkRefreshService,
+    private readonly cache: ShortCacheService,
   ) {}
 
   private get db(): PrismaTx {
@@ -117,7 +119,13 @@ export class DriverLoadsService {
     filters: { cityId?: number; hallCategory?: HallCategory; allocation?: Allocation; carrierId?: string; q?: string; compatible: boolean },
   ): Promise<DriverLoadDto[]> {
     const scope = scopedDriver(user);
+    // A4: cached for the same driver + filters within the TTL; any queue write for the driver's
+    // carrier invalidates it (RealtimePublisher). Scope comes from the session, never the query.
+    const suffix = JSON.stringify(filters);
     const ctx = await this.buildContext(scope);
+    const cacheKey = cacheScope(scope, ctx.driver.carrierId);
+    const cached = await this.cache.get<DriverLoadDto[]>('loads', cacheKey, suffix);
+    if (cached) return cached;
     const today = localDate(ctx.now);
     const halls = [...ctx.hallById.values()].filter((h) => !filters.hallCategory || h.category === filters.hallCategory);
     const hallIds = halls.map((h) => h.id);
@@ -152,7 +160,9 @@ export class DriverLoadsService {
     });
     if (anns.length === 0) return [];
     const filled = await this.filledCounts(scope, anns.map((a) => a.id), ctx.driver.id);
-    return this.toDtos(ctx, anns, filled);
+    const dtos = await this.toDtos(ctx, anns, filled);
+    await this.cache.set('loads', cacheKey, dtos, suffix);
+    return dtos;
   }
 
   // ───────────────────────── GET /driver/loads/:announcementId ─────────────────────────
@@ -191,13 +201,10 @@ export class DriverLoadsService {
     const bulkHall = halls.find((h) => h.category === 'BULK');
     const bulkDayRow = bulkHall ? dayByHall.get(bulkHall.id) : undefined;
     if (bulkHall && bulkDayRow) {
-      await this.prisma.$transaction(
-        async (tx) => {
-          const fresh = await tx.hallDay.findUniqueOrThrow({ where: { id: bulkDayRow.id } });
-          await this.engine.advanceBulkTx(tx, driver.carrierId, fresh, now);
-        },
-        { timeout: TX_TIMEOUT_MS },
-      );
+      // A1: the read path no longer advances the rotation inline (that took the per-carrier lock on
+      // every request). It is debounced to one advance per ~1.5 s; the reservation endpoint still
+      // advances inside its own transaction, so window enforcement is unchanged.
+      await this.refresh.refresh(driver.carrierId, bulkDayRow.id, bulkHall.id);
       const updated = await this.prisma.hallDay.findUniqueOrThrow({ where: { id: bulkDayRow.id } });
       dayByHall.set(bulkHall.id, updated);
       const bulkDay = await this.prisma.bulkDay.findUnique({
@@ -252,7 +259,11 @@ export class DriverLoadsService {
     driverId: string,
   ): Promise<Map<string, { reserved: number; mine: string | null }>> {
     const rows = await this.prisma.reservation.findMany({
-      where: { status: { in: [...ACTIVE_STATUSES] }, unit: { announcementId: { in: announcementIds } } },
+      where: {
+        tenantId: scope.tenantId,
+        status: { in: [...ACTIVE_STATUSES] },
+        unit: { announcementId: { in: announcementIds } },
+      },
       select: { unitId: true, driverId: true, unit: { select: { announcementId: true } } },
     });
     const out = new Map<string, { reserved: number; mine: string | null }>();
@@ -273,19 +284,40 @@ export class DriverLoadsService {
     return first.allocation;
   }
 
+  /**
+   * Titles for a page of announcements, loaded in a fixed number of queries (4–5) instead of ~10 per
+   * row. At 300 announcements the old per-row lookups dominated GET /driver/loads latency (A3).
+   */
+  private async preloadTitles(anns: (AnnouncementWithUnits & { carrier: { name: string } })[]) {
+    const ids = <T>(xs: (T | null | undefined)[]): T[] => [...new Set(xs.filter((x): x is T => x !== null && x !== undefined))];
+    const productIds = ids(anns.map((a) => a.productId));
+    const packagingIds = ids(anns.map((a) => a.packagingTypeId));
+    const loaderIds = ids(anns.flatMap((a) => [a.loaderTypeId, a.loaderType2Id]));
+    const cityIds = ids(anns.flatMap((a) => [a.originCityId, a.destCityId]));
+    const destinationIds = ids(anns.map((a) => a.destinationId));
+    const [products, packagings, loaders, cities, destinations] = await Promise.all([
+      this.prisma.product.findMany({ where: { id: { in: productIds } }, select: { id: true, title: true } }),
+      this.prisma.packagingType.findMany({ where: { id: { in: packagingIds } }, select: { id: true, title: true } }),
+      this.prisma.loaderType.findMany({ where: { id: { in: loaderIds } }, select: { id: true, title: true } }),
+      this.prisma.city.findMany({ where: { id: { in: cityIds } }, select: { id: true, name: true } }),
+      this.prisma.destination.findMany({ where: { id: { in: destinationIds } }, select: { id: true, title: true } }),
+    ]);
+    return {
+      products: new Map(products.map((r) => [r.id, r.title])),
+      packagings: new Map(packagings.map((r) => [r.id, r.title])),
+      loaders: new Map(loaders.map((r) => [r.id, r.title])),
+      cities: new Map(cities.map((r) => [r.id, r.name])),
+      destinations: new Map(destinations.map((r) => [r.id, r.title])),
+    };
+  }
+
   private async toDtos(
     ctx: EvalCtx,
     anns: (AnnouncementWithUnits & { carrier: { name: string } })[],
     filled: Map<string, { reserved: number; mine: string | null }>,
     withUnits = false,
   ): Promise<DriverLoadDto[]> {
-    const cache = {
-      products: new Map<string, string>(),
-      packagings: new Map<string, string>(),
-      loaders: new Map<string, string>(),
-      cities: new Map<number, string>(),
-      destinations: new Map<string, string>(),
-    };
+    const cache = await this.preloadTitles(anns);
     const out: DriverLoadDto[] = [];
     for (const a of anns) {
       const hall = ctx.hallById.get(a.hallId);
@@ -313,14 +345,13 @@ export class DriverLoadsService {
         hallId: a.hallId,
         hallTitle: hall?.title ?? '',
         hallCategory: hall?.category ?? 'BAG',
-        productTitle: await titleOf(this.prisma, 'product', a.productId, cache.products),
-        packagingTitle: await titleOf(this.prisma, 'packaging', a.packagingTypeId, cache.packagings),
-        loaderTitles: [
-          await titleOf(this.prisma, 'loader', a.loaderTypeId, cache.loaders),
-          ...(a.loaderType2Id ? [await titleOf(this.prisma, 'loader', a.loaderType2Id, cache.loaders)] : []),
-        ].filter((t) => t.length > 0),
-        destinationTitle: await destinationOf(this.prisma, a, cache),
-        originTitle: a.originCityId !== null ? await cityOf(this.prisma, a.originCityId, cache.cities) : '',
+        productTitle: cache.products.get(a.productId) ?? '',
+        packagingTitle: cache.packagings.get(a.packagingTypeId) ?? '',
+        loaderTitles: [cache.loaders.get(a.loaderTypeId), ...(a.loaderType2Id ? [cache.loaders.get(a.loaderType2Id)] : [])].filter(
+          (t): t is string => typeof t === 'string' && t.length > 0,
+        ),
+        destinationTitle: destinationTitleOf(a, cache),
+        originTitle: a.originCityId !== null ? (cache.cities.get(a.originCityId) ?? '') : '',
         announceDate: a.announceDate,
         announceTime: a.announceTime,
         truckCount: a.truckCount,
@@ -379,45 +410,13 @@ export class DriverLoadsService {
   }
 }
 
-// ───────── small title helpers (cached per request) ─────────
-async function titleOf(
-  db: PrismaTx,
-  kind: 'product' | 'packaging' | 'loader',
-  id: string,
-  cache: Map<string, string>,
-): Promise<string> {
-  if (cache.has(id)) return cache.get(id)!;
-  const title =
-    kind === 'product'
-      ? (await db.product.findUnique({ where: { id }, select: { title: true } }))?.title
-      : kind === 'packaging'
-        ? (await db.packagingType.findUnique({ where: { id }, select: { title: true } }))?.title
-        : (await db.loaderType.findUnique({ where: { id }, select: { title: true } }))?.title;
-  const value = title ?? '';
-  cache.set(id, value);
-  return value;
-}
-
-async function cityOf(db: PrismaTx, id: number, cache: Map<number, string>): Promise<string> {
-  if (cache.has(id)) return cache.get(id)!;
-  const name = (await db.city.findUnique({ where: { id }, select: { name: true } }))?.name ?? '';
-  cache.set(id, name);
-  return name;
-}
-
-async function destinationOf(
-  db: PrismaTx,
+// ───────── small pure helpers over the preloaded title maps ─────────
+function destinationTitleOf(
   a: { destinationId: string | null; destCityId: number | null },
   cache: { cities: Map<number, string>; destinations: Map<string, string> },
-): Promise<string> {
-  if (a.destinationId) {
-    if (!cache.destinations.has(a.destinationId)) {
-      const t = (await db.destination.findUnique({ where: { id: a.destinationId }, select: { title: true } }))?.title ?? '';
-      cache.destinations.set(a.destinationId, t);
-    }
-    return cache.destinations.get(a.destinationId)!;
-  }
-  return a.destCityId !== null ? cityOf(db, a.destCityId, cache.cities) : '';
+): string {
+  if (a.destinationId) return cache.destinations.get(a.destinationId) ?? '';
+  return a.destCityId !== null ? (cache.cities.get(a.destCityId) ?? '') : '';
 }
 
 function fareOf(a: { fareCalc: string; farePerTruck: bigint | null; ratePerTon: bigint | null; weightToKg: number }): string | null {
@@ -427,3 +426,8 @@ function fareOf(a: { fareCalc: string; farePerTruck: bigint | null; ratePerTon: 
 }
 
 export { dateOnlyIso };
+
+/** Cache scope derived from the authenticated driver scope only. */
+function cacheScope(scope: DriverScope, carrierId: string): CacheScope {
+  return { tenantId: scope.tenantId, carrierId, driverId: scope.driverId };
+}

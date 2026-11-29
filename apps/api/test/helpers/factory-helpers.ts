@@ -15,7 +15,11 @@ export interface Client {
 }
 
 export function client(server: Server, session: Session): Client {
-  const auth = (r: request.Test) => r.set('Cookie', session.cookie).set('X-CSRF', session.csrf);
+  // Fresh IP per request: without it every call shares the loopback bucket and CI (which runs the
+  // suite much faster than a dev machine) answers 429 where the test expects 403. XFF only feeds
+  // rate limiting/audit, never authorization.
+  const auth = (r: request.Test) =>
+    r.set('Cookie', session.cookie).set('X-CSRF', session.csrf).set('X-Forwarded-For', freshIp());
   return {
     get: (p) => auth(request(server).get(p)),
     post: (p, b) => auth(request(server).post(p)).send(b ?? {}),

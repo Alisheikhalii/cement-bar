@@ -36,6 +36,13 @@ server {
     proxy_pass http://cb_api;
   }
 
+  # F-04: token refresh is a public cookie endpoint; cap it per IP at the edge too.
+  location = /api/auth/refresh {
+    limit_req zone=refresh burst=10 nodelay;
+    include /etc/nginx/snippets/proxy.conf;
+    proxy_pass http://cb_api;
+  }
+
   # --- SSE stream ---------------------------------------------------------------
   location ^~ /api/events {
     include /etc/nginx/snippets/proxy.conf;

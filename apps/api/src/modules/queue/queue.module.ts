@@ -1,5 +1,6 @@
 import { Module } from '@nestjs/common';
 import { RealtimeModule } from '../realtime/realtime.module';
+import { BulkRefreshService } from './bulk-refresh.service';
 import { CarrierBulkService } from './carrier-bulk.service';
 import { CarrierCancelService } from './carrier-cancel.service';
 import { CarrierQueueController } from './carrier-queue.controller';
@@ -22,6 +23,7 @@ import { QueueSchedulerService } from './queue-scheduler.service';
   controllers: [DriverQueueController, CarrierQueueController, FactoryMonitorController],
   providers: [
     QueueEngineService,
+    BulkRefreshService,
     DriverQueueService,
     DriverLoadsService,
     DriverReservationsService,

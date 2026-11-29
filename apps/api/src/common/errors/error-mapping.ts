@@ -65,6 +65,10 @@ export function mapError(err: unknown): MappedError {
       return build('CONFLICT', field ? { field } : undefined);
     }
     if (err.code === 'P2025') return build('NOT_FOUND');
+    // P2024 = pool checkout/transaction-start timeout, P2028 = transaction already closed. Both are
+    // transient capacity problems under load (DECISIONS P4-5), not a bug in the request, so clients
+    // get a retryable 503 + Retry-After instead of a misleading 500.
+    if (err.code === 'P2024' || err.code === 'P2028') return build('SERVICE_UNAVAILABLE', undefined, true);
     return build('INTERNAL', undefined, true);
   }
   if (err instanceof HttpException) {

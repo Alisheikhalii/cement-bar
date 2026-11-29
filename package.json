@@ -1,7 +1,7 @@
 {
   "name": "cement-bar",
   "private": true,
-  "version": "0.3.0",
+  "version": "1.0.0-rc2",
   "packageManager": "pnpm@11.11.0",
   "engines": { "node": ">=22" },
   "scripts": {
@@ -29,7 +29,8 @@
     "turbo": "^2.3.3",
     "typescript": "~5.7.2",
     "typescript-eslint": "^8.18.1",
-    "vitest": "^2.1.9",
-    "@vitest/coverage-v8": "^2.1.9"
+    "vite": "^6.4.4",
+    "vitest": "^4.1.12",
+    "@vitest/coverage-v8": "^4.1.12"
   }
 }

@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createTestApp, type TestApp } from './helpers/app';
 import { createAnnFixture, loginClient, type AnnFixture } from './helpers/announcements-fixtures';
+import { QueueSchedulerService } from '../src/modules/queue/queue-scheduler.service';
 import {
   addHallDay,
   createAnnouncement,
@@ -41,17 +42,20 @@ beforeAll(async () => {
   bulkAnnId = ann.id;
   const head = await createGroup(t, fx, fx.bulkHallId, 'گروه سرنوبت', 0, [drivers[0]!.driverId, drivers[1]!.driverId]);
   const next = await createGroup(t, fx, fx.bulkHallId, 'گروه دوم', 1, [drivers[2]!.driverId, drivers[3]!.driverId]);
-  await t.prisma.bulkRotationState.create({
-    data: {
-      tenantId: fx.tenantId,
-      carrierId: fx.carrierId,
-      hallId: fx.bulkHallId,
-      nextHeadGroupId: head.id,
-      cursorGroupId: next.id,
-      cursorRemaining: [drivers[2]!.driverId, drivers[3]!.driverId],
-      cursorInitialized: true,
-      settings: { maxLoadsPerDriverPerDay: 2, leftoverAtHallEnd: 'CARRY' },
-    },
+  // Upsert: the engine may already have created a rotation state for this carrier/hall (the dev DB
+  // can hold leftovers from a previous run or from the bench seed).
+  const rotationData = {
+    tenantId: fx.tenantId,
+    nextHeadGroupId: head.id,
+    cursorGroupId: next.id,
+    cursorRemaining: [drivers[2]!.driverId, drivers[3]!.driverId],
+    cursorInitialized: true,
+    settings: { maxLoadsPerDriverPerDay: 2, leftoverAtHallEnd: 'CARRY' },
+  };
+  await t.prisma.bulkRotationState.upsert({
+    where: { carrierId_hallId: { carrierId: fx.carrierId, hallId: fx.bulkHallId } },
+    create: { carrierId: fx.carrierId, hallId: fx.bulkHallId, ...rotationData },
+    update: rotationData,
   });
 });
 
@@ -91,6 +95,9 @@ describe('P3 acceptance — full bulk day over HTTP', () => {
     // Head window closes at T0+10m; the head member without a reservation burns (a compatible load
     // was available), and the free cursor moves to group 2.
     t.clock.advance(10 * MIN);
+    // The production scheduler ticks every 5 s; tests use FakeClock and run one tick explicitly so
+    // the head window closes and the cursor rotates to group 2 (A1 removed in-request advances).
+    await t.app.get(QueueSchedulerService).runOnce(fx.tenantId);
     // Access tokens live 10 minutes; refresh the session as a driver would.
     const next1Session = await loginClient(server, next1.mobile);
     const head1Session = await loginClient(server, head1.mobile);

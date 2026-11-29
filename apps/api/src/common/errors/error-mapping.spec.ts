@@ -41,6 +41,18 @@ describe('mapError', () => {
     expect(m.body.error).toMatchObject({ code: 'CONFLICT', details: { field: 'mobile' } });
   });
 
+  it('maps transient Prisma pool/transaction errors to a retryable 503', () => {
+    for (const code of ['P2024', 'P2028']) {
+      const err = new Prisma.PrismaClientKnownRequestError('tx', { code, clientVersion: 'x' });
+      const m = mapError(err);
+      expect(m.status).toBe(503);
+      expect(m.body.error.code).toBe('SERVICE_UNAVAILABLE');
+      // Unexpected = logged with a stack, but the message never reaches the client.
+      expect(m.unexpected).toBe(true);
+      expect(JSON.stringify(m.body)).not.toContain('P2024');
+    }
+  });
+
   it('maps HttpExceptions by status', () => {
     expect(mapError(new NotFoundException()).body.error.code).toBe('NOT_FOUND');
     expect(mapError(new ForbiddenException()).body.error.code).toBe('FORBIDDEN');

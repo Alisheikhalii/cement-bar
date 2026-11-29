@@ -48,6 +48,14 @@ export function throttlerOptions(redis: RedisService): ThrottlerModuleOptions {
         getTracker: (req) => ipOf(req),
         generateKey: (_ctx, tracker) => tracker,
       },
+      {
+        name: 'refresh',
+        ttl: RATE_LIMITS.refresh.ttlMs,
+        limit: RATE_LIMITS.refresh.limit,
+        skipIf: (ctx) => bucketOf(ctx) !== 'refresh',
+        getTracker: (req) => ipOf(req),
+        generateKey: (_ctx, tracker) => tracker,
+      },
     ],
   };
 }

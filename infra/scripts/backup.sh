@@ -25,6 +25,9 @@ STAMP="$(date -u +%Y%m%dT%H%M%SZ)"
 log() { printf '[backup %s] %s\n' "$(date -u +%FT%TZ)" "$*"; }
 die() { printf '[backup] ERROR: %s\n' "$*" >&2; exit 1; }
 
+[[ "$RETENTION" =~ ^[0-9]+$ ]] || die "BACKUP_RETENTION_DAYS must be a non-negative integer (got: $RETENTION)"
+[[ "$WITH_UPLOADS" == "0" || "$WITH_UPLOADS" == "1" ]] || die "BACKUP_UPLOADS must be 0 or 1 (got: $WITH_UPLOADS)"
+
 if [[ -n "${PGHOST:-}" ]] && command -v pg_dump >/dev/null 2>&1; then
   MODE=container
   BACKUP_DIR="${BACKUP_DIR:-/backups}"
