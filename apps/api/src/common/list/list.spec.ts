@@ -72,7 +72,7 @@ describe('xlsx export', () => {
     const rows = completeRows([{ id: 'a', number: 7, announceDate: '2026-11-27', status: 'ACTIVE', weightTo: 28000 }], cols, 50);
     expect(rows[0]).toMatchObject({ rowNo: 51, regulatorStatus: null });
     const wb = new ExcelJS.Workbook();
-    await wb.xlsx.load(await buildXlsx(cols, rows, 'announcements'));
+    await wb.xlsx.load((await buildXlsx(cols, rows, 'announcements')) as unknown as Parameters<ExcelJS.Xlsx['load']>[0]);
     const ws = wb.worksheets[0]!;
     expect(ws.views[0]?.rightToLeft).toBe(true);
     expect(ws.getRow(1).getCell(2).value).toBe('شماره اعلام بار');

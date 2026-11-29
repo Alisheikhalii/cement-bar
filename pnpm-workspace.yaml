@@ -27,8 +27,12 @@ overrides:
   vite: ^6.4.4
   ansi-regex@4: ^4.1.1
   ansi-regex@5: ^5.0.1
-  glob@10: ^10.5.0
   picomatch@4: ^4.0.4
   tmp: ^0.2.6
   webpack@5: ^5.104.1
   ajv@8: ^8.18.0
+  # A6: exceljs only calls uuid.v4(); v11 ships a CJS build, so this is API-compatible.
+  uuid@8: ^11.1.1
+  # A6: dev-only tooling advisories (glob/minimatch). Tested by build+lint+test.
+  glob@10: ^14.0.3
+  glob@13: ^14.0.3
