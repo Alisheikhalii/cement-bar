@@ -42,17 +42,20 @@ beforeAll(async () => {
   bulkAnnId = ann.id;
   const head = await createGroup(t, fx, fx.bulkHallId, 'گروه سرنوبت', 0, [drivers[0]!.driverId, drivers[1]!.driverId]);
   const next = await createGroup(t, fx, fx.bulkHallId, 'گروه دوم', 1, [drivers[2]!.driverId, drivers[3]!.driverId]);
-  await t.prisma.bulkRotationState.create({
-    data: {
-      tenantId: fx.tenantId,
-      carrierId: fx.carrierId,
-      hallId: fx.bulkHallId,
-      nextHeadGroupId: head.id,
-      cursorGroupId: next.id,
-      cursorRemaining: [drivers[2]!.driverId, drivers[3]!.driverId],
-      cursorInitialized: true,
-      settings: { maxLoadsPerDriverPerDay: 2, leftoverAtHallEnd: 'CARRY' },
-    },
+  // Upsert: the engine may already have created a rotation state for this carrier/hall (the dev DB
+  // can hold leftovers from a previous run or from the bench seed).
+  const rotationData = {
+    tenantId: fx.tenantId,
+    nextHeadGroupId: head.id,
+    cursorGroupId: next.id,
+    cursorRemaining: [drivers[2]!.driverId, drivers[3]!.driverId],
+    cursorInitialized: true,
+    settings: { maxLoadsPerDriverPerDay: 2, leftoverAtHallEnd: 'CARRY' },
+  };
+  await t.prisma.bulkRotationState.upsert({
+    where: { carrierId_hallId: { carrierId: fx.carrierId, hallId: fx.bulkHallId } },
+    create: { carrierId: fx.carrierId, hallId: fx.bulkHallId, ...rotationData },
+    update: rotationData,
   });
 });
 

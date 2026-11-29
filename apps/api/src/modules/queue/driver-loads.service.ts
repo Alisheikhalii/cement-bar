@@ -15,6 +15,7 @@ import {
 } from '@cb/shared';
 import type { AuthUser } from '../../common/auth/auth.decorators';
 import { scopedDriver, type DriverScope } from '../../common/auth/scoped';
+import { ShortCacheService, type CacheScope } from '../../common/cache/short-cache.service';
 import { ClockService } from '../../common/clock/clock.service';
 import { DomainError } from '../../common/errors/domain-error';
 import { PrismaService, type PrismaTx } from '../../common/prisma/prisma.service';
@@ -61,6 +62,7 @@ export class DriverLoadsService {
     private readonly prisma: PrismaService,
     private readonly clock: ClockService,
     private readonly refresh: BulkRefreshService,
+    private readonly cache: ShortCacheService,
   ) {}
 
   private get db(): PrismaTx {
@@ -117,7 +119,13 @@ export class DriverLoadsService {
     filters: { cityId?: number; hallCategory?: HallCategory; allocation?: Allocation; carrierId?: string; q?: string; compatible: boolean },
   ): Promise<DriverLoadDto[]> {
     const scope = scopedDriver(user);
+    // A4: cached for the same driver + filters within the TTL; any queue write for the driver's
+    // carrier invalidates it (RealtimePublisher). Scope comes from the session, never the query.
+    const suffix = JSON.stringify(filters);
     const ctx = await this.buildContext(scope);
+    const cacheKey = cacheScope(scope, ctx.driver.carrierId);
+    const cached = await this.cache.get<DriverLoadDto[]>('loads', cacheKey, suffix);
+    if (cached) return cached;
     const today = localDate(ctx.now);
     const halls = [...ctx.hallById.values()].filter((h) => !filters.hallCategory || h.category === filters.hallCategory);
     const hallIds = halls.map((h) => h.id);
@@ -152,7 +160,9 @@ export class DriverLoadsService {
     });
     if (anns.length === 0) return [];
     const filled = await this.filledCounts(scope, anns.map((a) => a.id), ctx.driver.id);
-    return this.toDtos(ctx, anns, filled);
+    const dtos = await this.toDtos(ctx, anns, filled);
+    await this.cache.set('loads', cacheKey, dtos, suffix);
+    return dtos;
   }
 
   // ───────────────────────── GET /driver/loads/:announcementId ─────────────────────────
@@ -416,3 +426,8 @@ function fareOf(a: { fareCalc: string; farePerTruck: bigint | null; ratePerTon: 
 }
 
 export { dateOnlyIso };
+
+/** Cache scope derived from the authenticated driver scope only. */
+function cacheScope(scope: DriverScope, carrierId: string): CacheScope {
+  return { tenantId: scope.tenantId, carrierId, driverId: scope.driverId };
+}
